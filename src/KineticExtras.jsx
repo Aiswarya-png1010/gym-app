@@ -699,3 +699,122 @@ export function TrainerAttendance({ members, notify }) {
     </div>
   );
 }
+
+/* ---------- trainer: full-week plan + what a member actually completed (7 or 30 days) ---------- */
+export function TrainerWeekReport({ members, notify }) {
+  const [memberId, setMemberId] = useState('');
+  const [range, setRange] = useState(7);
+  const [d, setD] = useState({ w: [], f: [], l: [], c: [] });
+  const DN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const dayIdx = (dt) => (dt.getDay() + 6) % 7;
+
+  useEffect(() => { if (!members.some((m) => m.id === memberId)) setMemberId(members[0]?.id || ''); }, [members]); // eslint-disable-line
+  useEffect(() => {
+    if (!memberId) return;
+    (async () => {
+      const from = new Date();
+      from.setDate(from.getDate() - 29);
+      const f0 = iso(from);
+      const res = await Promise.all([
+        supabase.from('member_workouts').select('id, day, exercise, class_name').eq('member_id', memberId).order('created_at'),
+        supabase.from('member_diet_items').select('day, calories, protein, carbs, fat').eq('member_id', memberId),
+        supabase.from('exercise_logs').select('workout_id, log_date, status, points').eq('member_id', memberId).gte('log_date', f0),
+        supabase.from('workout_checkins').select('log_date').eq('member_id', memberId).gte('log_date', f0),
+      ]);
+      const bad = res.find((r) => r.error);
+      if (bad) notify('err', bad.error.message);
+      setD({ w: res[0].data || [], f: res[1].data || [], l: res[2].data || [], c: res[3].data || [] });
+    })();
+  }, [memberId]); // eslint-disable-line
+
+  const rows = Array.from({ length: range }, (_, i) => {
+    const x = new Date();
+    x.setDate(x.getDate() - i);
+    const k = iso(x);
+    const logs = d.l.filter((l) => l.log_date === k);
+    return {
+      x, k,
+      planned: d.w.filter((w) => w.day === dayIdx(x)).length,
+      done: logs.filter((l) => l.status === 'done').length,
+      part: logs.filter((l) => l.status === 'partial').length,
+      pts: logs.reduce((a, l) => a + l.points, 0),
+      here: d.c.some((c) => c.log_date === k),
+    };
+  });
+  const planned = rows.reduce((a, r) => a + r.planned, 0);
+  const completion = planned ? Math.min(100, Math.round((rows.reduce((a, r) => a + r.done + r.part * 0.5, 0) / planned) * 100)) : 0;
+  const stat = [
+    ['Check-ins', `${rows.filter((r) => r.here).length}/${range}`],
+    ['Workout completion', `${completion}%`],
+    ['Points earned', rows.reduce((a, r) => a + r.pts, 0)],
+  ];
+
+  return (
+    <div className="space-y-6">
+      <Head title="Weekly Report" sub="The full week's plan at a glance, plus what the member actually completed.">
+        <div className="flex flex-wrap gap-2">
+          {members.length > 0 && (
+            <select value={memberId} onChange={(e) => setMemberId(e.target.value)} className={`${field} !w-auto min-w-[180px]`}>
+              {members.map((m) => <option key={m.id} value={m.id}>{m.full_name || m.id}</option>)}
+            </select>
+          )}
+          {[7, 30].map((n) => (
+            <button key={n} onClick={() => setRange(n)} className={`rounded-xl px-3.5 py-2 text-sm font-semibold ${range === n ? 'bg-[#C8FF3E] text-[#09090B]' : 'border border-zinc-800 bg-zinc-900 text-zinc-300'}`}>{n === 7 ? '1 week' : '1 month'}</button>
+          ))}
+        </div>
+      </Head>
+
+      {members.length === 0 ? (
+        <div className={card}><Empty>No members linked to you yet.</Empty></div>
+      ) : (
+        <>
+          <div className="grid gap-4 md:grid-cols-3">
+            {stat.map(([l, v]) => (
+              <div key={l} className={`${card} p-6`}>
+                <div className="text-xs font-semibold uppercase tracking-wider text-zinc-400">{l} · last {range} days</div>
+                <div className="mt-2 text-4xl font-black text-[#C8FF3E]">{v}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className={`${card} p-6`}>
+            <div className="text-sm font-bold text-white">Weekly plan (repeats every week)</div>
+            <div className="mt-4 grid gap-3 md:grid-cols-7">
+              {DN.map((n, i) => {
+                const ws = d.w.filter((w) => w.day === i);
+                const fs = d.f.filter((f) => f.day === i);
+                const t = fs.reduce((a, f) => ({ k: a.k + f.calories, p: a.p + f.protein, c: a.c + f.carbs, f: a.f + f.fat }), { k: 0, p: 0, c: 0, f: 0 });
+                const cls = [...new Set(ws.map((w) => w.class_name).filter(Boolean))];
+                return (
+                  <div key={n} className="rounded-2xl border border-zinc-800 bg-zinc-900 p-3 text-xs">
+                    <div className="font-black text-[#C8FF3E]">{n}</div>
+                    <div className="mt-2 font-semibold text-white">🏋️ {ws.length ? `${ws.length} exercise${ws.length > 1 ? 's' : ''}` : 'Rest'}</div>
+                    {cls.length > 0 && <div className="text-[10px] font-bold text-[#C8FF3E]">{cls.join(' · ')}</div>}
+                    <div className="mt-1 space-y-0.5 text-zinc-400">{ws.slice(0, 4).map((w) => <div key={w.id} className="truncate">{w.exercise}</div>)}{ws.length > 4 && <div>+{ws.length - 4} more</div>}</div>
+                    <div className="mt-3 font-semibold text-white">🍽️ {t.k ? `${t.k} kcal` : 'No diet'}</div>
+                    {t.k > 0 && <div className="text-[10px] text-zinc-400">P {t.p} · C {t.c} · F {t.f}</div>}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className={`${card} divide-y divide-zinc-800/80 overflow-hidden`}>
+            <div className="px-6 py-4 text-sm font-bold text-white">Day by day — last {range} days</div>
+            {rows.map((r) => (
+              <div key={r.k} className="flex items-center gap-3 px-6 py-3 text-sm">
+                <span className="w-24 shrink-0 font-semibold text-white">{r.x.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</span>
+                <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${r.here ? 'bg-[#C8FF3E] text-[#09090B]' : 'bg-zinc-800 text-zinc-500'}`}>{r.here ? 'PRESENT' : 'ABSENT'}</span>
+                <span className="flex-1 text-xs text-zinc-300">
+                  {r.planned === 0 ? <span className="text-zinc-500">Rest day</span> : `${r.done} done · ${r.part} partial · of ${r.planned} planned`}
+                </span>
+                <span className="font-bold text-[#C8FF3E]">{r.pts ? `+${r.pts}` : ''}</span>
+              </div>
+            ))}
+          </div>
+          <p className="text-xs text-zinc-500">Plans aren't saved by date: if you edit a day's plan, past days show the new plan. Check-ins and completed exercises are saved by date and stay accurate.</p>
+        </>
+      )}
+    </div>
+  );
+}

@@ -5,7 +5,7 @@ import {
   BellRing, ShoppingBasket, Trophy, ChefHat, UserPlus, Star, History, CalendarCheck,
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
-import { logLogin, useLogs, Checks, CheckLegend, FriendsTab, AdminPanel, TrainerStars, TrainerLeaderboard, TrainerAttendance, RateTrainer } from './KineticExtras';
+import { logLogin, useLogs, Checks, CheckLegend, FriendsTab, AdminPanel, TrainerStars, TrainerLeaderboard, TrainerAttendance, TrainerWeekReport, RateTrainer } from './KineticExtras';
 
 /* ---------- helpers & shared styles ---------- */
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -986,7 +986,7 @@ export default function KineticApp() {
 
   const nav =
     role === 'trainer'
-      ? [['overview', 'Overview', LayoutGrid], ['members', 'My Members', Users], ['attendance', 'Attendance', CalendarCheck], ['workouts', 'Workouts', Dumbbell], ['build', 'Diet Builder', ChefHat], ['chart', 'Diet Chart', Utensils], ['stars', 'Stars', Star], ['leaders', 'Leaderboard', Trophy], ['chat', 'Chat', MessageCircle]]
+      ? [['overview', 'Overview', LayoutGrid], ['members', 'My Members', Users], ['attendance', 'Attendance', CalendarCheck], ['report', 'Weekly Report', TrendingUp], ['workouts', 'Workouts', Dumbbell], ['build', 'Diet Builder', ChefHat], ['chart', 'Diet Chart', Utensils], ['stars', 'Stars', Star], ['leaders', 'Leaderboard', Trophy], ['chat', 'Chat', MessageCircle]]
       : role === 'admin'
         ? [['overview', 'Overview', Shield], ['members', 'Members DB', Users], ['logins', 'Login Log', History], ['leaders', 'Trainer Board', Trophy]]
         : [['overview', 'Overview', LayoutGrid], ['progress', 'Progress', TrendingUp], ['workouts', 'My Workouts', Dumbbell], ['diet', 'My Diet', Utensils], ['friends', 'Friends', UserPlus], ['chat', 'Chat', MessageCircle], ['trainer', 'My Trainer', UserCheck]];
@@ -1075,6 +1075,7 @@ export default function KineticApp() {
   } else if (role === 'trainer') {
     content =
       tab === 'attendance' ? <TrainerAttendance members={roster} notify={showNotice} />
+      : tab === 'report' ? <TrainerWeekReport members={roster} notify={showNotice} />
       : tab === 'members' ? <TrainerMembers members={roster} notify={showNotice} />
       : tab === 'workouts' ? <WorkoutPlan uid={uid} isTrainer members={roster} notify={showNotice} />
       : tab === 'build' ? <DietPlan uid={uid} isTrainer mode="build" members={roster} notify={showNotice} />
