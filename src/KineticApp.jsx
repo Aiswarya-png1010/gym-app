@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Dumbbell, LogOut, Shield, UserCheck, Users, LayoutGrid, Utensils, CheckCircle2, AlertCircle,
   Plus, Trash2, Flame, ChevronLeft, ChevronRight, MessageCircle, TrendingUp, Send, X,
-  BellRing, ShoppingBasket, Trophy, ChefHat,
+  BellRing, ShoppingBasket, Trophy, ChefHat, UserPlus, Star, History, CalendarCheck,
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
+import { logLogin, useLogs, Checks, CheckLegend, FriendsTab, AdminPanel, TrainerStars, TrainerLeaderboard, TrainerAttendance, RateTrainer } from './KineticExtras';
 
 /* ---------- helpers & shared styles ---------- */
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -283,19 +284,21 @@ function WeightTracker({ memberId, canLog, notify }) {
   );
 }
 
-/* ---------- Workouts (trainer edits, member views day-wise) ---------- */
+/* ---------- Workouts (trainer edits; member views day-wise and ticks off today) ---------- */
 function WorkoutPlan({ uid, isTrainer, members, notify }) {
   const [memberId, setMemberId] = useTarget(uid, isTrainer, members);
   const [rows, load] = usePlan('member_workouts', memberId, notify);
+  const lg = useLogs(isTrainer ? null : uid, notify);
   const [day, setDay] = useState(todayIdx());
-  const [f, setF] = useState({ exercise: '', sets: '3', reps: '10', notes: '' });
+  const [f, setF] = useState({ cls: '', exercise: '', sets: '3', reps: '10', notes: '' });
   const counts = DAYS.map((_, i) => rows.filter((r) => r.day === i).length);
   const list = rows.filter((r) => r.day === day);
+  const live = !isTrainer && day === todayIdx();
 
   const add = async (e) => {
     e.preventDefault();
     const { error } = await supabase.from('member_workouts').insert({
-      trainer_id: uid, member_id: memberId, day, exercise: f.exercise.trim(),
+      trainer_id: uid, member_id: memberId, day, exercise: f.exercise.trim(), class_name: f.cls.trim() || null,
       sets: +f.sets || null, reps: f.reps.trim() || null, notes: f.notes.trim() || null,
     });
     if (error) return notify('err', error.message);
@@ -305,8 +308,10 @@ function WorkoutPlan({ uid, isTrainer, members, notify }) {
 
   return (
     <div className="space-y-6">
-      <Head title={isTrainer ? 'Workouts' : 'My Workouts'} sub={isTrainer ? 'Plan exercises day by day for each member.' : 'Your plan from your trainer, day by day.'}>
-        {isTrainer && members.length > 0 && <MemberPicker members={members} value={memberId} onChange={setMemberId} />}
+      <Head title={isTrainer ? 'Workouts' : 'My Workouts'} sub={isTrainer ? 'Plan exercises day by day for each member.' : 'Tick off today\'s exercises: square = done, round = partly done.'}>
+        {isTrainer
+          ? (members.length > 0 && <MemberPicker members={members} value={memberId} onChange={setMemberId} />)
+          : <span className="rounded-full border border-[#C8FF3E]/40 bg-[#C8FF3E]/10 px-4 py-2 text-sm font-bold text-[#C8FF3E]">⭐ {lg.total} pts</span>}
       </Head>
       {isTrainer && !members.length ? (
         <div className={card}><Empty>No members linked to you yet.</Empty></div>
@@ -314,23 +319,31 @@ function WorkoutPlan({ uid, isTrainer, members, notify }) {
         <>
           <DayTabs day={day} setDay={setDay} counts={counts} />
           <div className={`${card} divide-y divide-zinc-800/80 overflow-hidden`}>
-            <div className="px-6 py-4 text-sm font-bold text-white">{DAYS[day]} — {list.length} exercise{list.length === 1 ? '' : 's'}</div>
+            <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-4 text-sm font-bold text-white">
+              <span>{DAYS[day]} — {list.length} exercise{list.length === 1 ? '' : 's'}</span>
+              {live && list.length > 0 && <CheckLegend />}
+            </div>
             {list.length === 0 ? (
               <Empty>{isTrainer ? 'Nothing planned for this day yet.' : 'Rest day — nothing planned.'}</Empty>
             ) : list.map((r, i) => (
               <div key={r.id} className="flex items-center gap-4 px-6 py-4">
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#C8FF3E]/15 text-sm font-bold text-[#C8FF3E]">{i + 1}</div>
                 <div className="min-w-0 flex-1">
-                  <div className="font-semibold text-white">{r.exercise}</div>
+                  <div className="font-semibold text-white">
+                    {r.exercise}
+                    {r.class_name && <span className="ml-2 rounded-full bg-[#C8FF3E]/15 px-2 py-0.5 text-[10px] font-bold text-[#C8FF3E]">{r.class_name}</span>}
+                  </div>
                   {r.notes && <div className="text-xs text-zinc-400">{r.notes}</div>}
                 </div>
                 <div className="text-sm font-bold text-[#C8FF3E]">{r.sets ? `${r.sets} × ` : ''}{r.reps || ''}</div>
+                {live && <Checks status={lg.map[r.id]} onMark={(s) => lg.mark(r.id, s)} />}
                 {isTrainer && <button onClick={() => removeRow('member_workouts', r.id, notify, load)} className="text-zinc-500 hover:text-red-400"><Trash2 className="h-4 w-4" /></button>}
               </div>
             ))}
           </div>
           {isTrainer && (
-            <form onSubmit={add} className={`${card} grid gap-3 p-6 md:grid-cols-[2fr_1fr_1fr_2fr_auto] md:items-end`}>
+            <form onSubmit={add} className={`${card} grid gap-3 p-6 md:grid-cols-[1.3fr_1.7fr_.7fr_.8fr_1.5fr_auto] md:items-end`}>
+              <div><Label>Class</Label><input className={field} placeholder="Leg Day (optional)" value={f.cls} onChange={(e) => setF({ ...f, cls: e.target.value })} /></div>
               <div><Label>Exercise</Label><input required className={field} placeholder="Barbell squat" value={f.exercise} onChange={(e) => setF({ ...f, exercise: e.target.value })} /></div>
               <div><Label>Sets</Label><input type="number" min="1" className={field} value={f.sets} onChange={(e) => setF({ ...f, sets: e.target.value })} /></div>
               <div><Label>Reps</Label><input className={field} placeholder="10 / 30s" value={f.reps} onChange={(e) => setF({ ...f, reps: e.target.value })} /></div>
@@ -492,7 +505,7 @@ function DietPlan({ uid, isTrainer, members, notify, mode, selfName }) {
                 {[['calories', 'Kcal'], ['protein', 'Protein g'], ['carbs', 'Carbs g'], ['fat', 'Fat g']].map(([k, l]) => (
                   <div key={k}><Label>{l}</Label><input type="number" min="0" className={field} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></div>
                 ))}
-                
+
                 <button type="submit" disabled={busy} className={`${btn} md:col-span-4`}>
                   <Plus className="h-4 w-4" />{busy ? 'Finding photo…' : `Add to ${DAYS[day]}`}
                 </button>
@@ -616,6 +629,7 @@ function MemberOverview({ uid, name, notify }) {
   const [plan, setPlan] = useState([]);
   const today = iso(new Date());
   const done = dates.includes(today);
+  const lg = useLogs(uid, notify);
 
   const load = async () => {
     const [a, b] = await Promise.all([
@@ -642,12 +656,20 @@ function MemberOverview({ uid, name, notify }) {
       <div className="grid gap-6 md:grid-cols-2">
         <div className="space-y-6">
           <div className={`${card} p-6`}>
-            <div className="text-xs font-bold uppercase tracking-wider text-[#C8FF3E]">Today · {DAYS[todayIdx()]}</div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider text-[#C8FF3E]">Today · {DAYS[todayIdx()]}</span>
+              <span className="text-xs font-bold text-white">⭐ {lg.total} pts</span>
+            </div>
+            {plan.length > 0 && <div className="mt-2"><CheckLegend /></div>}
             <div className="mt-3 space-y-2">
               {plan.length === 0 ? <p className="text-sm text-zinc-400">No workout planned today.</p> : plan.map((r) => (
-                <div key={r.id} className="flex justify-between rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2.5 text-sm">
-                  <span className="text-white">{r.exercise}</span>
+                <div key={r.id} className="flex items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2.5 text-sm">
+                  <div className="min-w-0 flex-1">
+                    <span className="text-white">{r.exercise}</span>
+                    {r.class_name && <span className="ml-2 text-[10px] font-bold text-[#C8FF3E]">{r.class_name}</span>}
+                  </div>
                   <span className="font-semibold text-[#C8FF3E]">{r.sets ? `${r.sets} × ` : ''}{r.reps || ''}</span>
+                  <Checks status={lg.map[r.id]} onMark={(s) => lg.mark(r.id, s)} />
                 </div>
               ))}
             </div>
@@ -890,8 +912,9 @@ export default function KineticApp() {
     setSubmitting(true);
     try {
       if (mode === 'signin') {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { data: si, error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
+        logLogin(si.user.id);
         setTab('overview');
         showNotice('ok', 'Signed in.');
       } else {
@@ -900,6 +923,7 @@ export default function KineticApp() {
         if (error) throw error;
         if (data.session) {
           const uid = data.session.user.id;
+          logLogin(uid);
           if (roleChoice === 'member' && signupTrainerId) {
             let ready = false;
             for (let i = 0; i < 6 && !ready; i++) {
@@ -962,10 +986,10 @@ export default function KineticApp() {
 
   const nav =
     role === 'trainer'
-      ? [['overview', 'Overview', LayoutGrid], ['members', 'My Members', Users], ['workouts', 'Workouts', Dumbbell], ['build', 'Diet Builder', ChefHat], ['chart', 'Diet Chart', Utensils], ['chat', 'Chat', MessageCircle]]
+      ? [['overview', 'Overview', LayoutGrid], ['members', 'My Members', Users], ['attendance', 'Attendance', CalendarCheck], ['workouts', 'Workouts', Dumbbell], ['build', 'Diet Builder', ChefHat], ['chart', 'Diet Chart', Utensils], ['stars', 'Stars', Star], ['leaders', 'Leaderboard', Trophy], ['chat', 'Chat', MessageCircle]]
       : role === 'admin'
-        ? [['overview', 'Overview', Shield]]
-        : [['overview', 'Overview', LayoutGrid], ['progress', 'Progress', TrendingUp], ['workouts', 'My Workouts', Dumbbell], ['diet', 'My Diet', Utensils], ['chat', 'Chat', MessageCircle], ['trainer', 'My Trainer', UserCheck]];
+        ? [['overview', 'Overview', Shield], ['members', 'Members DB', Users], ['logins', 'Login Log', History], ['leaders', 'Trainer Board', Trophy]]
+        : [['overview', 'Overview', LayoutGrid], ['progress', 'Progress', TrendingUp], ['workouts', 'My Workouts', Dumbbell], ['diet', 'My Diet', Utensils], ['friends', 'Friends', UserPlus], ['chat', 'Chat', MessageCircle], ['trainer', 'My Trainer', UserCheck]];
 
   const Banner = notice && (
     <div className={`mb-6 flex items-center gap-2.5 rounded-2xl border px-4 py-3 text-sm ${
@@ -1047,32 +1071,16 @@ export default function KineticApp() {
   /* ----- signed in: sidebar shell ----- */
   let content = null;
   if (role === 'admin') {
-    content = (
-      <div className="space-y-6">
-        <Head title="Gym Manager" sub={name}>
-          <div className="flex gap-3 text-sm">
-            {[['Profiles', allProfiles.length], ['Links', assignments.length]].map(([l, v]) => (
-              <div key={l} className="rounded-2xl border border-zinc-800 bg-zinc-900 px-4 py-2.5"><div className="text-zinc-400">{l}</div><div className="text-xl font-bold text-[#C8FF3E]">{v}</div></div>
-            ))}
-          </div>
-        </Head>
-        <div className={`${card} divide-y divide-zinc-800/80 overflow-hidden`}>
-          <div className="px-6 py-4 text-sm font-bold text-white">All Users</div>
-          {allProfiles.map((p) => (
-            <div key={p.id} className="flex items-center justify-between px-6 py-3.5 text-sm">
-              <span className="font-medium text-white">{p.full_name || p.id}</span>
-              <span className="rounded-full border border-zinc-700 bg-zinc-900 px-3 py-0.5 text-xs uppercase text-[#C8FF3E]">{p.role}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-    );
+    content = tab === 'leaders' ? <TrainerLeaderboard uid={uid} notify={showNotice} /> : <AdminPanel tab={tab} notify={showNotice} />;
   } else if (role === 'trainer') {
     content =
-      tab === 'members' ? <TrainerMembers members={roster} notify={showNotice} />
+      tab === 'attendance' ? <TrainerAttendance members={roster} notify={showNotice} />
+      : tab === 'members' ? <TrainerMembers members={roster} notify={showNotice} />
       : tab === 'workouts' ? <WorkoutPlan uid={uid} isTrainer members={roster} notify={showNotice} />
       : tab === 'build' ? <DietPlan uid={uid} isTrainer mode="build" members={roster} notify={showNotice} />
       : tab === 'chart' ? <DietPlan uid={uid} isTrainer mode="chart" members={roster} notify={showNotice} />
+      : tab === 'stars' ? <TrainerStars uid={uid} notify={showNotice} />
+      : tab === 'leaders' ? <TrainerLeaderboard uid={uid} notify={showNotice} />
       : tab === 'chat' ? <Chat uid={uid} peers={roster} notify={showNotice} />
       : <TrainerOverview uid={uid} members={roster} notify={showNotice} />;
   } else {
@@ -1085,6 +1093,7 @@ export default function KineticApp() {
       )
       : tab === 'workouts' ? <WorkoutPlan uid={uid} members={[]} notify={showNotice} />
       : tab === 'diet' ? <DietPlan uid={uid} mode="chart" members={[]} selfName={name} notify={showNotice} />
+      : tab === 'friends' ? <FriendsTab uid={uid} notify={showNotice} />
       : tab === 'chat' ? <Chat uid={uid} peers={myTrainer ? [myTrainer] : []} notify={showNotice} />
       : tab === 'trainer' ? (
         <div className="space-y-6">
@@ -1097,6 +1106,7 @@ export default function KineticApp() {
             </select>
             <button type="submit" disabled={submitting || !selectedTrainerId} className={`${btn} w-full`}>{submitting ? 'Saving…' : 'Associate Trainer'}</button>
           </form>
+          <RateTrainer uid={uid} trainer={myTrainer} notify={showNotice} />
         </div>
       )
       : <MemberOverview uid={uid} name={name} notify={showNotice} />;
